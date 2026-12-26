@@ -124,7 +124,7 @@ describe("native-icons", () => {
         assert.equal(iconFor(__filename), null);
         await flushMicrotasks();
 
-        assert.ok(repaints === 0);
+        assert.equal(repaints, 0);
         assert.equal(getFileIcon.mock.callCount(), 1);
       } finally {
         subscription.dispose();
@@ -145,10 +145,7 @@ describe("native-icons", () => {
         await flushMicrotasks();
 
         assert.equal(getFileIcon.mock.callCount(), 2);
-        assert.deepEqual(
-          repaint.mock.calls.map((call) => call.arguments),
-          [[{ paths: [__filename] }]],
-        );
+        assert.deepEqual(globalThis.callArgs(repaint), [[{ paths: [__filename] }]]);
         assert.equal(iconFor(__filename).source, image);
         assert.equal(getFileIcon.mock.callCount(), 2);
       } finally {
@@ -190,10 +187,7 @@ describe("native-icons", () => {
 
         finishCurrent("data:image/png;base64,Y3VycmVudA==");
         await flushMicrotasks();
-        assert.deepEqual(
-          repaint.mock.calls.map((call) => call.arguments),
-          [[{ paths: [__filename] }]],
-        );
+        assert.deepEqual(globalThis.callArgs(repaint), [[{ paths: [__filename] }]]);
       } finally {
         subscription.dispose();
       }

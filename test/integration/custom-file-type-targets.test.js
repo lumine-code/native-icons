@@ -62,7 +62,7 @@ describe("Native Icons Core custom file types", () => {
     const rendered = element;
     await waitForFrames(() => Boolean(rendered.style.getPropertyValue("--icon-image")));
     assert.ok(rendered.style.getPropertyValue("--icon-image").includes("data:image"));
-    const targets = getFileIcon.mock.calls.map((call) => call.arguments).map(([target]) => target);
+    const targets = globalThis.callArgs(getFileIcon).map(([target]) => target);
     assert.deepEqual(
       targets.map((target) => path.basename(target)),
       ["probe.py"],
@@ -70,7 +70,7 @@ describe("Native Icons Core custom file types", () => {
     const probe = fs.realpathSync.native(targets[0]);
     const relative = path.relative(fs.realpathSync.native(os.tmpdir()), probe);
     assert.equal(relative.startsWith(`lumine-native-icons${path.sep}`), true);
-    assert.ok(fs.statSync(probe).size === 0);
+    assert.equal(fs.statSync(probe).size, 0);
   }
 
   it("uses a compound extension accepted by the Core grammar registry", async () => {
