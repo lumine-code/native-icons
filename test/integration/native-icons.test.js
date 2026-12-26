@@ -1,11 +1,9 @@
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
 describe("native-icons", () => {
   let service;
-
-  async function settleIcons() {
-    for (let count = 0; count < 40; count++) await Promise.resolve();
-  }
 
   const iconFor = (filePath, hints = {}) => service.iconFor({ path: filePath, hints });
 
@@ -21,18 +19,18 @@ describe("native-icons", () => {
   });
 
   it("declares itself above the glyph-font providers", () => {
-    expect(service.priority).toBe(100);
-    expect(service.handles).toEqual(["path"]);
+    assert.equal(service.priority, 100);
+    assert.deepEqual(service.handles, ["path"]);
     // Answers arrive from the OS after the fact, so the registry has to be told.
-    expect(service.async).toBe(true);
-    expect(typeof service.onDidChange).toBe("function");
+    assert.equal(service.async, true);
+    assert.equal(typeof service.onDidChange, "function");
   });
 
   // Installing this package alongside a glyph set has to change nothing until
   // the user says which files they want it for.
   it("claims nothing while the greenlist is empty", () => {
-    expect(lumine.config.get("native-icons.greenlist")).toEqual([]);
-    expect(iconFor(__filename)).toBeNull();
+    assert.deepEqual(lumine.config.get("native-icons.greenlist"), []);
+    assert.equal(iconFor(__filename), null);
   });
 
   describe("with a greenlist", () => {
@@ -40,50 +38,50 @@ describe("native-icons", () => {
 
     it("eventually answers with an image descriptor", async () => {
       // The first ask is a cache miss, so it declines and reports back later.
-      expect(iconFor(__filename)).toBeNull();
+      assert.equal(iconFor(__filename), null);
 
       const descriptor = await waitForIcon(__filename);
-      expect(descriptor.render).toBe("image");
-      expect(descriptor.source).toContain("data:image");
-      expect(descriptor.classes).toContain("icon-image");
-      expect(Object.isFrozen(descriptor)).toBe(true);
+      assert.equal(descriptor.render, "image");
+      assert.ok(descriptor.source.includes("data:image"));
+      assert.ok(descriptor.classes.includes("icon-image"));
+      assert.equal(Object.isFrozen(descriptor), true);
     });
 
-    it("reports the paths it can now answer for", async () => {
-      const callback = jasmine.createSpy("onDidChange");
+    it("reports the paths it can now answer for", async (t) => {
+      const callback = t.mock.fn();
       service.onDidChange(callback);
 
       iconFor(__filename);
       await conditionPromise(
-        () => callback.calls.count() > 0,
+        () => callback.mock.callCount() > 0,
         "the native icon change event",
         8000,
       );
 
       // Scoped to the paths that were declined, so one resolved extension does
       // not repaint an entire tree.
-      expect(callback.calls.mostRecent().args[0].paths).toContain(__filename);
+      assert.ok(callback.mock.calls.at(-1).arguments[0].paths.includes(__filename));
     });
 
     it("leaves files outside the greenlist alone", () => {
-      expect(iconFor("/p/notes.txt")).toBeNull();
+      assert.equal(iconFor("/p/notes.txt"), null);
     });
 
     it("lets the blacklist win", () => {
       lumine.config.set("native-icons.blacklist", ["*.min.js"]);
-      expect(iconFor("/p/jquery.min.js")).toBeNull();
+      assert.equal(iconFor("/p/jquery.min.js"), null);
     });
 
     it("declines directories so the editor's folder icons answer", () => {
-      expect(iconFor(__dirname, { directory: true })).toBeNull();
+      assert.equal(iconFor(__dirname, { directory: true }), null);
     });
 
     it("resolves relative paths against the project", async () => {
-      lumine.project.setPaths([path.dirname(__dirname)]);
-      const relative = path.join("spec", path.basename(__filename));
+      lumine.project.setPaths([path.resolve(__dirname, "../..")]);
+      const relative = path.join("test", "integration", path.basename(__filename));
       iconFor(relative);
       const descriptor = await waitForIcon(relative);
-      expect(descriptor.render).toBe("image");
+      assert.equal(descriptor.render, "image");
     });
   });
 
@@ -93,25 +91,25 @@ describe("native-icons", () => {
     it("claims every file", async () => {
       iconFor("/p/notes.txt");
       const descriptor = await waitForIcon("/p/notes.txt");
-      expect(descriptor.render).toBe("image");
+      assert.equal(descriptor.render, "image");
     });
   });
 
-  it("ignores patterns it cannot express", () => {
-    spyOn(console, "warn");
+  it("ignores patterns it cannot express", (t) => {
+    t.mock.method(console, "warn", () => {});
     lumine.config.set("native-icons.greenlist", ["a?b", "we*rd*"]);
-    expect(console.warn).toHaveBeenCalled();
-    expect(iconFor("/p/axb")).toBeNull();
+    assert.ok(console.warn.mock.callCount() > 0);
+    assert.equal(iconFor("/p/axb"), null);
   });
 
   describe("failed lookups", () => {
     let getFileIcon;
 
-    beforeEach(() => {
+    beforeEach((t) => {
       lumine.config.set("native-icons.greenlist", ["*.js"]);
-      getFileIcon = spyOn(lumine.application, "getFileIcon").and.rejectWith(
-        new Error("The file icon is temporarily unavailable"),
-      );
+      getFileIcon = t.mock.method(lumine.application, "getFileIcon", async () => {
+        throw new Error("The file icon is temporarily unavailable");
+      });
     });
 
     it("does not keep asking the OS when failure would repaint and ask again", async () => {
@@ -123,71 +121,79 @@ describe("native-icons", () => {
         if (repaints < 4) iconFor(__filename);
       });
       try {
-        expect(iconFor(__filename)).toBeNull();
-        await settleIcons();
+        assert.equal(iconFor(__filename), null);
+        await flushMicrotasks();
 
-        expect(repaints).toBe(0);
-        expect(getFileIcon).toHaveBeenCalledTimes(1);
+        assert.ok(repaints === 0);
+        assert.equal(getFileIcon.mock.callCount(), 1);
       } finally {
         subscription.dispose();
       }
     });
 
-    it("retries an independent request and repaints when the icon becomes available", async () => {
-      const repaint = jasmine.createSpy("repaint");
+    it("retries an independent request and repaints when the icon becomes available", async (t) => {
+      const repaint = t.mock.fn();
       const subscription = service.onDidChange(repaint);
       const image = "data:image/png;base64,ZmFrZQ==";
       try {
-        expect(iconFor(__filename)).toBeNull();
-        await settleIcons();
-        expect(repaint).not.toHaveBeenCalled();
+        assert.equal(iconFor(__filename), null);
+        await flushMicrotasks();
+        assert.equal(repaint.mock.callCount(), 0);
 
-        getFileIcon.and.resolveTo(image);
-        expect(iconFor(__filename)).toBeNull();
-        await settleIcons();
+        getFileIcon.mock.mockImplementation(async () => image);
+        assert.equal(iconFor(__filename), null);
+        await flushMicrotasks();
 
-        expect(getFileIcon).toHaveBeenCalledTimes(2);
-        expect(repaint).toHaveBeenCalledOnceWith({ paths: [__filename] });
-        expect(iconFor(__filename).source).toBe(image);
-        expect(getFileIcon).toHaveBeenCalledTimes(2);
+        assert.equal(getFileIcon.mock.callCount(), 2);
+        assert.deepEqual(
+          repaint.mock.calls.map((call) => call.arguments),
+          [[{ paths: [__filename] }]],
+        );
+        assert.equal(iconFor(__filename).source, image);
+        assert.equal(getFileIcon.mock.callCount(), 2);
       } finally {
         subscription.dispose();
       }
     });
 
-    it("does not repaint for an empty icon response", async () => {
-      getFileIcon.and.resolveTo(null);
-      const repaint = jasmine.createSpy("repaint");
+    it("does not repaint for an empty icon response", async (t) => {
+      getFileIcon.mock.mockImplementation(async () => null);
+      const repaint = t.mock.fn();
       const subscription = service.onDidChange(repaint);
       try {
-        expect(iconFor(__filename)).toBeNull();
-        await settleIcons();
+        assert.equal(iconFor(__filename), null);
+        await flushMicrotasks();
 
-        expect(repaint).not.toHaveBeenCalled();
+        assert.equal(repaint.mock.callCount(), 0);
       } finally {
         subscription.dispose();
       }
     });
 
-    it("keeps a replacement resolver's pending paths until its own response arrives", async () => {
+    it("keeps a replacement resolver's pending paths until its own response arrives", async (t) => {
       let finishOld, finishCurrent;
-      getFileIcon.and.callFake(() => new Promise((resolve) => (finishOld = resolve)));
+      getFileIcon.mock.mockImplementation(() => new Promise((resolve) => (finishOld = resolve)));
       iconFor(__filename);
       await lumine.packages.deactivatePackage("native-icons");
       const current = (await lumine.packages.activatePackage("native-icons")).mainModule;
       service = current.provideIcons();
-      getFileIcon.and.callFake(() => new Promise((resolve) => (finishCurrent = resolve)));
-      const repaint = jasmine.createSpy("repaint");
+      getFileIcon.mock.mockImplementation(
+        () => new Promise((resolve) => (finishCurrent = resolve)),
+      );
+      const repaint = t.mock.fn();
       const subscription = service.onDidChange(repaint);
       try {
         iconFor(__filename);
         finishOld("data:image/png;base64,b2xk");
-        await settleIcons();
-        expect(repaint).not.toHaveBeenCalled();
+        await flushMicrotasks();
+        assert.equal(repaint.mock.callCount(), 0);
 
         finishCurrent("data:image/png;base64,Y3VycmVudA==");
-        await settleIcons();
-        expect(repaint).toHaveBeenCalledOnceWith({ paths: [__filename] });
+        await flushMicrotasks();
+        assert.deepEqual(
+          repaint.mock.calls.map((call) => call.arguments),
+          [[{ paths: [__filename] }]],
+        );
       } finally {
         subscription.dispose();
       }
@@ -197,6 +203,6 @@ describe("native-icons", () => {
   // No stylesheet, no generated rules, no class tagging: the descriptor carries
   // the data URL and the editor renders it.
   it("installs no stylesheet of its own", () => {
-    expect(document.head.querySelector("style[data-native-icons]")).toBeNull();
+    assert.equal(document.head.querySelector("style[data-native-icons]"), null);
   });
 });

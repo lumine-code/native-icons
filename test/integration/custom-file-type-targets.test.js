@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -5,21 +7,20 @@ const path = require("node:path");
 describe("Native Icons Core custom file types", () => {
   let scratch, getFileIcon, application, element, projectPaths;
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"]) {
-      spyOn(lumine.shell, method).and.resolveTo();
+      t.mock.method(lumine.shell, method, async () => {});
     }
-    spyOn(lumine.application, "openWindow").and.resolveTo();
-    getFileIcon = spyOn(lumine.application, "getFileIcon").and.callThrough();
+    t.mock.method(lumine.application, "openWindow", async () => {});
+    getFileIcon = t.mock.method(lumine.application, "getFileIcon");
     projectPaths = lumine.project.getPaths();
     scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "native-types-")));
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     lumine.config.set("native-icons.greenlist", ["*"]);
     await lumine.packages.activatePackage("language-python");
     await lumine.packages.activatePackage("language-javascript");
     await lumine.packages.activatePackage("native-icons");
-    getFileIcon.calls.reset();
+    getFileIcon.mock.resetCalls();
   });
 
   afterEach(async () => {
@@ -54,19 +55,22 @@ describe("Native Icons Core custom file types", () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, "value = 1\n");
     const editor = await lumine.workspace.open(file);
-    expect(editor.getGrammar().scopeName).toBe("source.python");
+    assert.equal(editor.getGrammar().scopeName, "source.python");
     element = document.createElement("span");
-    jasmine.attachToDOM(element);
+    globalThis.attachToDOM(element);
     application = lumine.icons.applyTo(element, { path: editor.getPath() });
     const rendered = element;
     await waitForFrames(() => Boolean(rendered.style.getPropertyValue("--icon-image")));
-    expect(rendered.style.getPropertyValue("--icon-image")).toContain("data:image");
-    const targets = getFileIcon.calls.allArgs().map(([target]) => target);
-    expect(targets.map((target) => path.basename(target))).toEqual(["probe.py"]);
+    assert.ok(rendered.style.getPropertyValue("--icon-image").includes("data:image"));
+    const targets = getFileIcon.mock.calls.map((call) => call.arguments).map(([target]) => target);
+    assert.deepEqual(
+      targets.map((target) => path.basename(target)),
+      ["probe.py"],
+    );
     const probe = fs.realpathSync.native(targets[0]);
     const relative = path.relative(fs.realpathSync.native(os.tmpdir()), probe);
-    expect(relative.startsWith(`lumine-native-icons${path.sep}`)).toBeTrue();
-    expect(fs.statSync(probe).size).toBe(0);
+    assert.equal(relative.startsWith(`lumine-native-icons${path.sep}`), true);
+    assert.ok(fs.statSync(probe).size === 0);
   }
 
   it("uses a compound extension accepted by the Core grammar registry", async () => {
